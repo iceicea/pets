@@ -231,6 +231,43 @@ pub fn run() {
                 }
             }
 
+            // ============================================================
+            // Windows: make pet window float on top without stealing focus
+            // (equivalent to macOS NSPanel morph + nonactivatingPanel above)
+            // ============================================================
+            #[cfg(target_os = "windows")]
+            {
+                use winapi::um::winuser::{
+                    GetWindowLongW, SetWindowLongW,
+                    GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                    SetWindowPos, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE,
+                };
+
+                if let Some(pet_window) = app.get_webview_window("pet") {
+                    if let Ok(hwnd) = pet_window.hwnd() {
+                        unsafe {
+                            // WS_EX_NOACTIVATE: clicks don't steal focus (like macOS nonactivating panel)
+                            // WS_EX_TOOLWINDOW: hide from Alt+Tab (Tauri already sets this via skipTaskbar,
+                            //   but we reinforce it here)
+                            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+                            let new_style = ex_style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                            SetWindowLongW(hwnd, GWL_EXSTYLE, new_style);
+
+                            // Pin to topmost z-order so the pet floats above normal fullscreen windows.
+                            // (Cannot cover true exclusive-fullscreen, same limitation as macOS.)
+                            SetWindowPos(
+                                hwnd,
+                                HWND_TOPMOST,
+                                0, 0, 0, 0,
+                                SWP_NOMOVE | SWP_NOSIZE,
+                            );
+                        }
+                    } else {
+                        eprintln!("[Setup] failed to get hwnd for pet");
+                    }
+                }
+            }
+
             // Spawn background thread: poll idle time every 3s, emit to pet window
             std::thread::spawn(move || {
                 while running_clone.load(Ordering::Relaxed) {
@@ -250,28 +287,23 @@ pub fn run() {
             if matches!(event, RunEvent::Exit) {
                 running_for_run.store(false, Ordering::Relaxed);
             }
-            // macOS: 点击 Dock 图标 → 同时显示主面板 + 桌宠 + 把主面板拉回主页
-            // 用户预期：从 Dock 重新唤起 = 把伙伴 + 操作面板都拿回来，看到的是形象列表（主页）。
+            // macOS: 点击 Dock 图标 / Windows: 点击任务栏图标 → 同时显示主面板 + 桌宠 + 把主面板拉回主页
+            // 用户预期：从 Dock/任务栏 重新唤起 = 把伙伴 + 操作面板都拿回来，看到的是形象列表（主页）。
             // 注意：不能用 has_visible_windows 做 guard——桌宠几乎一直在桌面上飘着，
-            // 这个标志几乎永远是 true，主面板被红叉隐藏后再点 Dock 就召不回来了。
+            // 这个标志几乎永远是 true，主面板被红叉隐藏后再点 Dock/任务栏 就召不回来了。
             // show() / set_focus() 对已可见窗口是幂等的，无脑两个都 show + 把主面板提到最前。
             // 同时 emit 事件让 React 端把 view 重置回 avatar-manager（避免上次停留在 redesign /
-            //   settings 页 + ⌘W hide 后，dock 唤起还看到上传照片 / 设置页）。
-            #[cfg(target_os = "macos")]
-            {
-                if let RunEvent::Reopen { .. } = &event {
-                    if let Some(pet_window) = app_handle.get_webview_window("pet") {
-                        let _ = pet_window.show();
-                    }
-                    if let Some(main_window) = app_handle.get_webview_window("main") {
-                        let _ = main_window.show();
-                        let _ = main_window.unminimize();
-                        let _ = main_window.set_focus();
-                        let _ = main_window.emit("app:reset-to-home", ());
-                    }
+            //   settings 页 + ⌘W hide 后，dock/任务栏 唤起还看到上传照片 / 设置页）。
+            if let RunEvent::Reopen { .. } = &event {
+                if let Some(pet_window) = app_handle.get_webview_window("pet") {
+                    let _ = pet_window.show();
+                }
+                if let Some(main_window) = app_handle.get_webview_window("main") {
+                    let _ = main_window.show();
+                    let _ = main_window.unminimize();
+                    let _ = main_window.set_focus();
+                    let _ = main_window.emit("app:reset-to-home", ());
                 }
             }
-            // 兜底，避免未使用警告
-            let _ = (&app_handle, &event);
         });
 }

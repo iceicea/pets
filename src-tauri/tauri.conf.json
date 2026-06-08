@@ -55,7 +55,8 @@
     "createUpdaterArtifacts": true,
     "targets": [
       "dmg",
-      "app"
+      "app",
+      "nsis"
     ],
     "resources": [
       "resources/default-avatar/**/*"
@@ -82,6 +83,12 @@
           "width": 660,
           "height": 400
         }
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "category": "Entertainment",
